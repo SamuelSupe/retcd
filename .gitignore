@@ -1,0 +1,19 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+
+# OS & editor files
+.DS_Store
+**/.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Runtime data & snapshots
+retcd-data/
+data-node*/
+*.redb
+*.wal
+*.snap
+*.tmp

@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-clippy-and-tests:
+    name: Rust Clippy & Test Suite (31 tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install protoc (required by etcd-client dev-dependency)
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy (-D warnings)
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run full Rust test suite
+        run: cargo test -- --nocapture
+
+  go-clientv3-3node-compat:
+    name: Official Go etcd/client/v3 3-Node Cluster Compat
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: tests/go_compat/go.sum
+      - name: Build release retcd binary
+        run: cargo build --release --bin retcd
+      - name: Run Go client/v3 v3.5.17 live 3-node cluster suite
+        run: |
+          set -euo pipefail
+          TMP=$(mktemp -d)
+          PIDS=()
+          cleanup() {
+            for p in "${PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done
+            wait 2>/dev/null || true
+            rm -rf "$TMP"
+          }
+          trap cleanup EXIT
+          CLUSTER="1=http://127.0.0.1:24380,2=http://127.0.0.1:24480,3=http://127.0.0.1:24580"
+          ./target/release/retcd --name n1 --cluster-id 999 --member-id 1 --listen-addr 127.0.0.1:24379 --peer-listen-addr 127.0.0.1:24380 --initial-cluster "$CLUSTER" --data-dir "$TMP/n1" --raft-heartbeat-interval-ms 80 --raft-election-timeout-min-ms 250 --raft-election-timeout-max-ms 500 >"$TMP/n1.log" 2>&1 &
+          PIDS+=($!)
+          ./target/release/retcd --name n2 --cluster-id 999 --member-id 2 --listen-addr 127.0.0.1:24479 --peer-listen-addr 127.0.0.1:24480 --initial-cluster "$CLUSTER" --data-dir "$TMP/n2" --raft-heartbeat-interval-ms 80 --raft-election-timeout-min-ms 250 --raft-election-timeout-max-ms 500 >"$TMP/n2.log" 2>&1 &
+          PIDS+=($!)
+          ./target/release/retcd --name n3 --cluster-id 999 --member-id 3 --listen-addr 127.0.0.1:24579 --peer-listen-addr 127.0.0.1:24580 --initial-cluster "$CLUSTER" --data-dir "$TMP/n3" --raft-heartbeat-interval-ms 80 --raft-election-timeout-min-ms 250 --raft-election-timeout-max-ms 500 >"$TMP/n3.log" 2>&1 &
+          PIDS+=($!)
+          sleep 3
+          cd tests/go_compat
+          RETCD_ENDPOINT="127.0.0.1:24479" go test -count=1 -v ./...

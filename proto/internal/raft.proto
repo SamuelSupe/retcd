@@ -1,0 +1,22 @@
+syntax = "proto3";
+package retcd.raftpb;
+
+service PeerRaft {
+  rpc Vote(RaftPayload) returns (RaftPayload) {}
+  rpc PreVote(RaftPayload) returns (RaftPayload) {}
+  rpc AppendEntries(RaftPayload) returns (RaftPayload) {}
+  rpc StreamAppend(stream RaftPayload) returns (stream RaftPayload) {}
+  rpc InstallFullSnapshot(stream SnapshotChunk) returns (RaftPayload) {}
+  rpc TransferLeader(RaftPayload) returns (RaftPayload) {}
+  rpc Forward(RaftPayload) returns (RaftPayload) {}
+}
+
+message RaftPayload {
+  bytes data = 1;
+}
+
+message SnapshotChunk {
+  bytes vote_json = 1;
+  bytes meta_json = 2;
+  bytes data = 3;
+}
